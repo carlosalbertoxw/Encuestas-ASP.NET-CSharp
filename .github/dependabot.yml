@@ -29,3 +29,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # init y analyze deben ir siempre en la misma versión: si Dependabot los sube en PR
+    # separados, CodeQL falla y ninguno de los dos se puede fusionar.
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
