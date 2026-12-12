@@ -18,17 +18,14 @@ public class UserController(IUserRepository users, IPollRepository polls, AuthSe
     /// <summary>Página de inicio: acceso/registro para visitantes, o perfil público si se pasa ?profile=.</summary>
     [HttpGet]
     [AllowAnonymous]
-    public async Task<IActionResult> Index(string? profile, int page = 1)
+    public async Task<IActionResult> Index(string? profile, string? returnUrl, int page = 1)
     {
         ViewBag.Message = TempData["Message"];
-        if (!User.Identity!.IsAuthenticated)
-        {
-            return View(new HomeViewModel());
-        }
-
         if (profile is null)
         {
-            return RedirectToAction("Index", "Poll");
+            return User.Identity!.IsAuthenticated
+                ? RedirectToAction("Index", "Poll")
+                : View(new HomeViewModel { ReturnUrl = returnUrl });
         }
 
         var userProfile = await users.GetProfileByUserNameAsync(profile);
@@ -45,23 +42,23 @@ public class UserController(IUserRepository users, IPollRepository polls, AuthSe
     [AllowAnonymous]
     [ValidateAntiForgeryToken]
     [RateLimit(RateLimitPolicy.Auth)]
-    public async Task<IActionResult> Login([Bind(Prefix = nameof(HomeViewModel.Login))] LoginViewModel model)
+    public async Task<IActionResult> Login([Bind(Prefix = nameof(HomeViewModel.Login))] LoginViewModel model, string? returnUrl)
     {
         if (User.Identity!.IsAuthenticated)
         {
-            return RedirectToAction("Index", "Poll");
+            return RedirectAfterLogin(returnUrl);
         }
 
         if (!ModelState.IsValid)
         {
             ViewBag.Message = Messages.InvalidCredentials;
-            return View("Index", new HomeViewModel { Login = model });
+            return View("Index", new HomeViewModel { Login = model, ReturnUrl = returnUrl });
         }
 
         var result = await auth.LoginAsync(HttpContext, model.Email, model.Password);
         if (result == LoginResult.Success)
         {
-            return RedirectToAction("Index", "Poll");
+            return RedirectAfterLogin(returnUrl);
         }
 
         ViewBag.Message = result switch
@@ -70,7 +67,7 @@ public class UserController(IUserRepository users, IPollRepository polls, AuthSe
             LoginResult.LockedOut => Messages.AccountLocked,
             _ => Messages.InvalidCredentials
         };
-        return View("Index", new HomeViewModel { Login = model });
+        return View("Index", new HomeViewModel { Login = model, ReturnUrl = returnUrl });
     }
 
     [HttpPost]
@@ -192,4 +189,11 @@ public class UserController(IUserRepository users, IPollRepository polls, AuthSe
         await auth.SignOutAsync(HttpContext);
         return RedirectToAction("Index");
     }
+
+    /// <summary>
+    /// Vuelve a la página que se pidió sin sesión, o al tablero. Solo acepta rutas de esta
+    /// aplicación: si no, un enlace preparado podría enviar al usuario a otro sitio tras entrar.
+    /// </summary>
+    private IActionResult RedirectAfterLogin(string? returnUrl) =>
+        Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction("Index", "Poll");
 }

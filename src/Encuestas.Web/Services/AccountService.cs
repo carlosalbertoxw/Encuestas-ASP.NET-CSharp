@@ -13,6 +13,15 @@ public enum ResetPasswordResult
     Error
 }
 
+public enum PasswordCheck
+{
+    Correct,
+    Incorrect,
+
+    /// <summary>Demasiadas contraseñas incorrectas seguidas (ver <see cref="AccountLockout"/>).</summary>
+    LockedOut
+}
+
 /// <summary>
 /// Flujos de la cuenta que combinan tokens, correos y el sello de seguridad: registro y
 /// confirmación, recuperación de contraseña, cambio de correo y de contraseña, y borrado.
@@ -22,6 +31,7 @@ public enum ResetPasswordResult
 public class AccountService(
     IUserRepository users,
     PasswordService passwords,
+    AccountLockout lockout,
     TokenService tokens,
     EmailOutbox outbox,
     AppUrls urls,
@@ -93,9 +103,28 @@ public class AccountService(
         return ResetPasswordResult.Success;
     }
 
-    public async Task<bool> VerifyPasswordAsync(int userId, string password) =>
-        await users.GetUserAsync(userId) is { } user
-        && passwords.Verify(user.PasswordHash, password) != PasswordVerificationOutcome.Failed;
+    /// <summary>
+    /// Comprueba la contraseña actual antes de un cambio sensible. Comparte el contador del inicio
+    /// de sesión, para que una sesión robada no sirva para adivinarla por fuerza bruta.
+    /// </summary>
+    public async Task<PasswordCheck> VerifyPasswordAsync(int userId, string password)
+    {
+        if (await users.GetUserAsync(userId) is not { } user)
+        {
+            return PasswordCheck.Incorrect;
+        }
+        if (!await lockout.TryRegisterAttemptAsync(user.Email))
+        {
+            logger.LogWarning("Contraseña actual bloqueada por exceso de intentos (usuario {UserId})", userId);
+            return PasswordCheck.LockedOut;
+        }
+        if (passwords.Verify(user.PasswordHash, password) == PasswordVerificationOutcome.Failed)
+        {
+            return PasswordCheck.Incorrect;
+        }
+        await lockout.ResetAsync(user.Email);
+        return PasswordCheck.Correct;
+    }
 
     /// <summary>
     /// Deja <paramref name="newEmail"/> pendiente y envía el enlace a esa dirección, avisando al

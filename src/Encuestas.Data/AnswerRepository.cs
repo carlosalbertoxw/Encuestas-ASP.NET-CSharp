@@ -8,10 +8,10 @@ public class AnswerRepository(MySqlDataSource dataSource) : IAnswerRepository
 {
     public async Task<PagedResult<Answer>> GetAnswersForPollAsync(int pollId, int page, int pageSize)
     {
-        (page, pageSize) = Paging.Normalize(page, pageSize);
         await using var connection = await dataSource.OpenConnectionAsync();
         var total = await connection.ExecuteScalarAsync<long>(
             "SELECT COUNT(*) FROM a_answers WHERE a_poll_key=@pollId", new { pollId });
+        (page, pageSize) = Paging.Normalize(page, pageSize, total);
         var answers = await connection.QueryAsync<Answer>(
             "SELECT a.a_key AS Id, a.a_stars AS Stars, a.a_comment AS Comment, a.a_poll_key AS PollId, " +
             "a.a_user_key AS UserId, up.u_p_user_name AS UserName " +
@@ -19,6 +19,15 @@ public class AnswerRepository(MySqlDataSource dataSource) : IAnswerRepository
             "WHERE a.a_poll_key=@pollId ORDER BY a.a_key DESC LIMIT @limit OFFSET @offset",
             new { pollId, limit = pageSize, offset = (page - 1) * pageSize });
         return new PagedResult<Answer>(answers.AsList(), page, pageSize, total);
+    }
+
+    public async Task<AnswerSummary> GetSummaryForPollAsync(int pollId)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync();
+        var rows = await connection.QueryAsync<(long Stars, long Count)>(
+            "SELECT CAST(a_stars AS SIGNED), COUNT(*) FROM a_answers WHERE a_poll_key=@pollId GROUP BY a_stars",
+            new { pollId });
+        return new AnswerSummary(rows.ToDictionary(row => (int)row.Stars, row => row.Count));
     }
 
     public async Task<RepositoryResult> AddAnswerAsync(Answer answer)

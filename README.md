@@ -10,14 +10,14 @@ Aplicación web de encuestas escrita en C# con ASP.NET Core MVC (.NET 10) y MySQ
 - **Cambio de correo con confirmación**: el correo nuevo queda pendiente y solo se aplica al abrir el enlace enviado a esa dirección; se avisa al correo anterior y se cierran todas las sesiones.
 - Enlaces de los correos construidos con la URL pública configurada (`App:BaseUrl`), nunca con la cabecera `Host` de la petición.
 - Correos con **bandeja de salida** (tabla `a_outbox`): las peticiones solo encolan y un proceso en segundo plano los envía por **SMTP** (MailKit) con reintentos y espera exponencial, así que una caída del servidor de correo no rompe el registro ni la recuperación. En local, **Mailpit** captura los correos y los muestra en una interfaz web.
-- Contraseñas con hash PBKDF2-HMAC-SHA512 de ASP.NET Core Identity (210 000 iteraciones) y re-hash transparente cuando el hash guardado usa parámetros más débiles. El login hace el mismo trabajo exista o no la cuenta, para no revelar correos por el tiempo de respuesta.
+- Contraseñas de 8 caracteres como mínimo, con hash PBKDF2-HMAC-SHA512 de ASP.NET Core Identity (210 000 iteraciones) y re-hash transparente cuando el hash guardado usa parámetros más débiles. El login hace el mismo trabajo exista o no la cuenta, para no revelar correos por el tiempo de respuesta.
 - Sello de seguridad (*security stamp*): al cambiar la contraseña o el correo se invalidan las demás sesiones.
 - Gestión de cuenta: editar nombre, cambiar usuario, correo y contraseña, y eliminar la cuenta (con borrado en cascada de sus datos).
 - CRUD de encuestas con posición configurable; tablero, perfil público y respuestas **paginados**.
-- Perfil público por nombre de usuario (`/User/Index?profile=usuario`).
-- Respuestas: calificación de 1 a 5 estrellas y comentario, **una por usuario y encuesta**.
+- Perfil público por nombre de usuario (`/User/Index?profile=usuario`), visible sin iniciar sesión. Para responder hay que entrar, y después del acceso se vuelve a la encuesta del enlace.
+- Respuestas: calificación de 1 a 5 estrellas y comentario, **una por usuario y encuesta**. El dueño ve además un resumen con la media y el número de respuestas por calificación.
 - Protección CSRF (antiforgery) en todos los POST y validación en servidor (ViewModels + DataAnnotations, con mensajes en español) y en cliente (sin jQuery).
-- Límite de peticiones por IP en login/registro/recuperación y por usuario en el cambio de correo, más **bloqueo por cuenta**; los contadores viven en MySQL (`a_attempt_counters`), compartidos entre réplicas. Cabeceras de seguridad (CSP sin `unsafe-inline` en scripts) y logs sin correos ni enlaces con tokens.
+- Límite de peticiones por IP en login/registro/recuperación y por usuario en el cambio de correo, más **bloqueo por cuenta** tras varias contraseñas incorrectas (al entrar o al confirmar cambios en la cuenta); los contadores viven en MySQL (`a_attempt_counters`), compartidos entre réplicas. Cabeceras de seguridad (CSP sin `unsafe-inline` en scripts) y logs sin correos ni enlaces con tokens.
 - Logs en **JSON** fuera de desarrollo, con `TraceId`/`RequestId` por petición y cabecera `X-Request-Id` en cada respuesta.
 - Acceso a datos con **Dapper** sobre MySqlConnector; migraciones con DbUp aplicadas al arrancar.
 - Sondas `/health/live` (proceso) y `/health/ready` (incluye la base de datos), con `HEALTHCHECK` en la imagen.
@@ -95,7 +95,7 @@ Docker Compose se personaliza copiando `.env.example` a `.env`:
 
 Los valores por defecto son solo para desarrollo local.
 
-Tras un *reverse proxy*, agrega su red a `KnownIPNetworks` (o `KnownProxies`) en `Program.cs` para que se respeten `X-Forwarded-For`/`X-Forwarded-Proto`.
+Tras un *reverse proxy*, agrega su red a `KnownIPNetworks` (o `KnownProxies`) en `AddHosting`, dentro de [ServiceRegistration.cs](src/Encuestas.Web/Infrastructure/ServiceRegistration.cs), para que se respeten `X-Forwarded-For`/`X-Forwarded-Proto`.
 
 ## Estructura del proyecto
 
@@ -108,7 +108,7 @@ src/
     Infrastructure/   # Registro de servicios, EmailOutbox + OutboxDispatcher, RateLimitAttribute, MySqlTicketStore,
                       # MySqlAttemptCounterStore, DatabaseCleanupService, MigrationRunner (DbUp), DevDataSeeder
     Migrations/       # Scripts SQL versionados, embebidos en el ensamblado
-  Encuestas.Data/     # Repositorios con Dapper sobre MySqlConnector (RepositoryResult, PagedResult)
+  Encuestas.Data/     # Repositorios con Dapper sobre MySqlConnector (RepositoryResult, PagedResult, AnswerSummary)
   Encuestas.Model/    # Entidades: User, UserProfile, Poll, Answer
 tests/
   Encuestas.Tests/    # xUnit v3: unitarias + integración (trait Category=Integration, Testcontainers y WebApplicationFactory)
@@ -133,12 +133,12 @@ dotnet test --solution Encuestas.slnx --filter-not-trait "Category=Integration"
 dotnet test --solution Encuestas.slnx --filter-trait "Category=Integration"
 ```
 
-- **Unitarias**: hashing y re-hash (`PasswordService`), flujo de inicio de sesión (`AuthService`), tokens firmados de confirmación, cambio de correo y restablecimiento (`TokenService`), bloqueo por cuenta (con un almacén de contadores en memoria), caché del sello, paginación, `AppUrls` y validación de ViewModels.
-- **Integración**: repositorios, contadores de intentos y bandeja de salida contra un MySQL 8.4 efímero, y el pipeline HTTP completo con `WebApplicationFactory`: sondas de salud, autorización, login con sesión en BD, antiforgery y los flujos de punta a punta (registro → confirmación → login, reenvío de la confirmación, restablecimiento de contraseña y cambio de correo, leyendo los enlaces de los correos capturados).
+- **Unitarias**: hashing y re-hash (`PasswordService`), flujo de inicio de sesión (`AuthService`), tokens firmados de confirmación, cambio de correo y restablecimiento (`TokenService`), bloqueo por cuenta (con un almacén de contadores en memoria), caché del sello, paginación, resumen de resultados, `AppUrls` y validación de ViewModels.
+- **Integración**: repositorios, contadores de intentos y bandeja de salida contra un MySQL 8.4 efímero, y el pipeline HTTP completo con `WebApplicationFactory`: sondas de salud, autorización, login con sesión en BD, antiforgery, el perfil público y la vuelta a la encuesta tras el acceso, el límite de intentos y los flujos de punta a punta (registro → confirmación → login, reenvío de la confirmación, restablecimiento de contraseña y cambio de correo, leyendo los enlaces de los correos capturados).
 
 ## Integración continua
 
-En cada push a `master` y en cada pull request, GitHub Actions ejecuta:
+En cada push a `master`, en cada pull request y una vez por semana, GitHub Actions ejecuta:
 
 | Workflow / job                     | Qué hace                                                                                         |
 |------------------------------------|--------------------------------------------------------------------------------------------------|
@@ -147,7 +147,7 @@ En cada push a `master` y en cada pull request, GitHub Actions ejecuta:
 | `ci.yml` · `imagen`                | Construye la imagen Docker y la escanea con Trivy (falla con vulnerabilidades altas o críticas corregibles) |
 | `codeql.yml`                       | Análisis estático de seguridad (CodeQL) en cada cambio y semanalmente                            |
 
-Las versiones exactas de todas las dependencias (incluidas las transitivas) están fijadas en los `packages.lock.json`, y las acciones de GitHub por SHA (con la versión en un comentario). Dependabot ([dependabot.yml](.github/dependabot.yml)) propone cada semana actualizaciones de NuGet, de las imágenes del Dockerfile y de Docker Compose, y de GitHub Actions. Los PR de versiones menores y de parche se fusionan solos cuando el CI pasa ([dependabot-auto-merge.yml](.github/workflows/dependabot-auto-merge.yml)); los de versión mayor se revisan a mano.
+Las versiones exactas de todas las dependencias (incluidas las transitivas) están fijadas en los `packages.lock.json`, y las acciones de GitHub por SHA (con la versión en un comentario). Dependabot ([dependabot.yml](.github/dependabot.yml)) propone cada semana actualizaciones de NuGet, de las imágenes del Dockerfile y de Docker Compose, y de GitHub Actions. Los PR de versiones menores y de parche se fusionan solos cuando el CI pasa ([dependabot-auto-merge.yml](.github/workflows/dependabot-auto-merge.yml)), y sus ramas se borran cada semana; los de versión mayor se revisan a mano.
 
 ## Base de datos
 

@@ -2,6 +2,7 @@
 @{
     ViewData["Title"] = "Inicio";
 }
+<h1 class="visually-hidden">Encuestas</h1>
 <div class="row mt-3 g-4">
     <div class="col-12">
         <partial name="_Message" />
@@ -9,8 +10,9 @@
     <div class="col-md-6">
         <div class="card">
             <div class="card-body">
-                <h4 class="card-title text-center mb-3">Acceso</h4>
+                <h2 class="card-title h4 text-center mb-3">Acceso</h2>
                 <form asp-controller="User" asp-action="Login" method="post">
+                    <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl">
                     <div class="mb-3">
                         <label class="form-label" asp-for="Login.Email">Correo electrónico</label>
                         <input class="form-control" type="email" asp-for="Login.Email" autocomplete="username">
@@ -35,7 +37,7 @@
     <div class="col-md-6">
         <div class="card">
             <div class="card-body">
-                <h4 class="card-title text-center mb-3">Registro</h4>
+                <h2 class="card-title h4 text-center mb-3">Registro</h2>
                 <form asp-controller="User" asp-action="Register" method="post">
                     <div class="mb-3">
                         <label class="form-label" asp-for="Register.Email">Correo electrónico</label>

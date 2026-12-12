@@ -18,12 +18,10 @@ public sealed class OutboxDispatcher(EmailOutbox outbox, IEmailSender sender, IL
         {
             try
             {
-                int sent;
-                do
+                while (await outbox.DispatchNextAsync(sender, logger, stoppingToken))
                 {
-                    sent = await outbox.DispatchBatchAsync(sender, logger, stoppingToken);
+                    // Sigue mientras haya mensajes listos para enviar.
                 }
-                while (sent > 0);
                 await outbox.WaitForMessagesAsync(PollInterval, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

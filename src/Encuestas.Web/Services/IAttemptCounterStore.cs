@@ -6,11 +6,12 @@ namespace Encuestas.Web.Services;
 /// </summary>
 public interface IAttemptCounterStore
 {
-    /// <summary>Intentos registrados para la clave dentro de su ventana vigente.</summary>
-    Task<int> CountAsync(string key, TimeSpan window);
-
-    /// <summary>Registra un intento; si la ventana anterior caducó, empieza una nueva.</summary>
-    Task IncrementAsync(string key, TimeSpan window);
+    /// <summary>
+    /// Registra un intento (si la ventana anterior caducó, empieza una nueva) y devuelve cuántos
+    /// van en la ventana vigente. Contar después de registrar evita que varias peticiones
+    /// simultáneas lean el mismo valor y superen juntas el límite.
+    /// </summary>
+    Task<int> IncrementAsync(string key, TimeSpan window);
 
     Task ResetAsync(string key);
 }

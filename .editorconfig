@@ -26,10 +26,6 @@ indent_size = 4
 dotnet_diagnostic.CA1848.severity = none
 # Los argumentos de log son accesos a propiedades baratos; no justifican guardas de nivel.
 dotnet_diagnostic.CA1873.severity = none
-# No forzamos ConfigureAwait(false) en una app ASP.NET Core (no hay SynchronizationContext).
-dotnet_diagnostic.CA2007.severity = none
-# Los tipos públicos son intencionales (controladores, servicios, modelos usados por vistas/tests).
-dotnet_diagnostic.CA1515.severity = none
 
 # --- Proyecto de pruebas ---
 [tests/**/*.cs]

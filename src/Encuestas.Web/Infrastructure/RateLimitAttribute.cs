@@ -48,7 +48,7 @@ public sealed class RateLimitFilter(RateLimitPolicy policy, IAttemptCounterStore
             _ => ($"auth:{http.Connection.RemoteIpAddress?.ToString() ?? "desconocido"}", limits.AuthPermitLimit, limits.AuthWindow)
         };
 
-        if (await store.CountAsync(key, window) >= permitLimit)
+        if (await store.IncrementAsync(key, window) > permitLimit)
         {
             context.Result = new ContentResult
             {
@@ -59,7 +59,6 @@ public sealed class RateLimitFilter(RateLimitPolicy policy, IAttemptCounterStore
             return;
         }
 
-        await store.IncrementAsync(key, window);
         await next();
     }
 }

@@ -15,22 +15,24 @@ public class AnswerController(IPollRepository polls, IAnswerRepository answers) 
     public async Task<IActionResult> Add(int id)
     {
         var poll = await polls.GetPollByIdAsync(id);
-        return poll is null ? NotFound() : View("Form", poll);
+        return poll is null ? NotFound() : View("Form", new AnswerPageViewModel(poll, new AnswerFormViewModel()));
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Add(int id, AnswerFormViewModel model)
     {
-        if (await polls.GetPollByIdAsync(id) is null)
+        var poll = await polls.GetPollByIdAsync(id);
+        if (poll is null)
         {
             return NotFound();
         }
 
         if (!ModelState.IsValid)
         {
-            TempData["Message"] = Messages.ValidationError;
-            return RedirectToAction("Add", new { id });
+            // Se vuelve a mostrar el formulario con lo escrito y el error de cada campo.
+            ViewBag.Message = Messages.ValidationError;
+            return View("Form", new AnswerPageViewModel(poll, model));
         }
 
         var answer = new Answer
@@ -59,6 +61,6 @@ public class AnswerController(IPollRepository polls, IAnswerRepository answers) 
             return NotFound();
         }
         var result = await answers.GetAnswersForPollAsync(id, page, Paging.DefaultPageSize);
-        return View(new AnswersViewModel(poll, result));
+        return View(new AnswersViewModel(poll, result, await answers.GetSummaryForPollAsync(id)));
     }
 }

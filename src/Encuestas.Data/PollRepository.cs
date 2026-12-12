@@ -11,10 +11,10 @@ public class PollRepository(MySqlDataSource dataSource) : IPollRepository
 
     public async Task<PagedResult<Poll>> GetPollsAsync(int userId, int page, int pageSize)
     {
-        (page, pageSize) = Paging.Normalize(page, pageSize);
         await using var connection = await dataSource.OpenConnectionAsync();
         var total = await connection.ExecuteScalarAsync<long>(
             "SELECT COUNT(*) FROM a_polls WHERE p_user_key=@userId", new { userId });
+        (page, pageSize) = Paging.Normalize(page, pageSize, total);
         var polls = await connection.QueryAsync<Poll>(
             "SELECT " + Columns + " FROM a_polls WHERE p_user_key=@userId " +
             "ORDER BY p_position ASC, p_key ASC LIMIT @limit OFFSET @offset",

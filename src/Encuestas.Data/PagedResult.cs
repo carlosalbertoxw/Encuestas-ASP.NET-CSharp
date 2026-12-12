@@ -13,7 +13,14 @@ public static class Paging
 {
     public const int DefaultPageSize = 10;
 
-    /// <summary>Corrige valores fuera de rango que lleguen desde la URL.</summary>
-    public static (int Page, int PageSize) Normalize(int page, int pageSize) =>
-        (Math.Max(page, 1), pageSize < 1 ? DefaultPageSize : pageSize);
+    /// <summary>
+    /// Corrige valores fuera de rango que lleguen desde la URL: antes de la primera página se
+    /// muestra la primera y después de la última, la última.
+    /// </summary>
+    public static (int Page, int PageSize) Normalize(int page, int pageSize, long totalCount)
+    {
+        var size = pageSize < 1 ? DefaultPageSize : pageSize;
+        var lastPage = Math.Max(1, (int)Math.Ceiling((double)totalCount / size));
+        return (Math.Clamp(page, 1, lastPage), size);
+    }
 }

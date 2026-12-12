@@ -50,8 +50,11 @@ public class AnswerFormViewModel
 /// <summary>Perfil público: datos del usuario y una página de sus encuestas.</summary>
 public record ProfileViewModel(UserProfile Profile, PagedResult<Poll> Polls);
 
-/// <summary>Respuestas recibidas por una encuesta del usuario.</summary>
-public record AnswersViewModel(Poll Poll, PagedResult<Answer> Answers);
+/// <summary>Formulario para responder: la encuesta y lo que el usuario lleva escrito.</summary>
+public record AnswerPageViewModel(Poll Poll, AnswerFormViewModel Answer);
+
+/// <summary>Respuestas recibidas por una encuesta del usuario, con el resumen de todas ellas.</summary>
+public record AnswersViewModel(Poll Poll, PagedResult<Answer> Answers, AnswerSummary Summary);
 
 /// <summary>Datos que necesita la vista parcial <c>_Pager</c> para enlazar las páginas.</summary>
 public record PagerViewModel(int Page, int TotalPages, IDictionary<string, string> RouteValues)

@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Los paquetes que se publican juntos se actualizan en un solo PR.
+    groups:
+      mysqlconnector:
+        patterns:
+          - "MySqlConnector*"
 
   - package-ecosystem: docker
     directory: /

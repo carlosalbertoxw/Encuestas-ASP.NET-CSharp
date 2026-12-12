@@ -3,7 +3,11 @@ name: Auto-merge de Dependabot
 # Activa el merge automático en los PR de Dependabot con actualizaciones menores o de
 # parche. GitHub solo hace el merge cuando pasan los checks requeridos de la rama master;
 # las versiones mayores quedan abiertas para revisarlas a mano.
-on: pull_request
+on:
+  pull_request:
+  schedule:
+    - cron: '0 13 * * 1'
+  workflow_dispatch:
 
 permissions: {}
 
@@ -27,4 +31,27 @@ jobs:
         run: gh pr merge --auto --merge "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # El borrado automático de ramas del repositorio no se aplica a los merges hechos con
+  # GITHUB_TOKEN, así que las ramas de Dependabot ya fusionadas se borran aquí.
+  borrar-ramas:
+    name: Borrar ramas fusionadas
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Borrar las ramas de Dependabot ya fusionadas
+        run: |
+          ramas() { gh pr list --repo "$GITHUB_REPOSITORY" --author app/dependabot --state "$1" --limit 200 --json headRefName --jq '.[].headRefName' | sort -u; }
+          ramas open > abiertas.txt
+          ramas merged | comm -23 - abiertas.txt | while read -r rama; do
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$rama" --silent 2>/dev/null; then
+              echo "Borrando $rama"
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$rama"
+            fi
+          done
+        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
