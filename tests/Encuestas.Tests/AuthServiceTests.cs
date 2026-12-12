@@ -56,7 +56,7 @@ public sealed class AuthServiceTests
         AddUser();
         for (var i = 0; i < 5; i++)
         {
-            await _lockout.RecordFailureAsync(Email);
+            await _lockout.TryRegisterAttemptAsync(Email);
         }
 
         var result = await CreateService().LoginAsync(CreateHttpContext(), Email, Password);
@@ -72,12 +72,12 @@ public sealed class AuthServiceTests
         var result = await CreateService().LoginAsync(CreateHttpContext(), "nadie@test.com", Password);
 
         Assert.Equal(LoginResult.InvalidCredentials, result);
-        // El intento fallido cuenta para el bloqueo: con 4 fallos más se alcanza el umbral de 5.
+        // El intento fallido cuenta para el bloqueo: con 4 intentos más se agota el umbral de 5.
         for (var i = 0; i < 4; i++)
         {
-            await _lockout.RecordFailureAsync("nadie@test.com");
+            await _lockout.TryRegisterAttemptAsync("nadie@test.com");
         }
-        Assert.True(await _lockout.IsLockedAsync("nadie@test.com"));
+        Assert.False(await _lockout.TryRegisterAttemptAsync("nadie@test.com"));
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class AuthServiceTests
         var profile = AddUser();
         for (var i = 0; i < 4; i++)
         {
-            await _lockout.RecordFailureAsync(Email);
+            await _lockout.TryRegisterAttemptAsync(Email);
         }
 
         var result = await CreateService().LoginAsync(CreateHttpContext(), Email, Password);
@@ -121,12 +121,11 @@ public sealed class AuthServiceTests
         Assert.Equal(profile.User.Email, principal.FindFirstValue(ClaimTypes.Email));
         Assert.Equal(profile.User.SecurityStamp, principal.FindFirstValue(AuthService.SecurityStampClaimType));
 
-        // El contador quedó en cero: 4 fallos nuevos no alcanzan el umbral de 5.
-        for (var i = 0; i < 4; i++)
+        // El contador quedó en cero: se admiten otra vez todos los intentos del umbral.
+        for (var i = 0; i < AccountLockout.MaxAttempts; i++)
         {
-            await _lockout.RecordFailureAsync(Email);
+            Assert.True(await _lockout.TryRegisterAttemptAsync(Email));
         }
-        Assert.False(await _lockout.IsLockedAsync(Email));
     }
 
     [Fact]

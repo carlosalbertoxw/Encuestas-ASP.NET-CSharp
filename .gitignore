@@ -2,6 +2,7 @@
 [Bb]in/
 [Oo]bj/
 [Oo]ut/
+TestResults/
 *.orig
 
 # IDEs

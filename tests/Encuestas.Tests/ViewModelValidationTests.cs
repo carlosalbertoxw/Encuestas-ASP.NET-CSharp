@@ -22,7 +22,7 @@ public class ViewModelValidationTests
     }
 
     [Theory]
-    [InlineData("12345")] // menor al mínimo de 6
+    [InlineData("secreta")] // menor al mínimo de 8
     [InlineData("")]
     public void Registro_rechaza_contraseñas_cortas(string password)
     {
@@ -42,9 +42,16 @@ public class ViewModelValidationTests
     }
 
     [Fact]
-    public void CambioDePassword_exige_minimo_seis_caracteres()
+    public void CambioDePassword_exige_minimo_ocho_caracteres()
     {
-        Assert.False(IsValid(new ChangePasswordViewModel { NewPassword = "corta", ReNewPassword = "corta", Password = "actual123" }));
+        Assert.False(IsValid(new ChangePasswordViewModel { NewPassword = "secreta", ReNewPassword = "secreta", Password = "actual123" }));
+    }
+
+    [Fact]
+    public void Las_contraseñas_anteriores_al_minimo_actual_siguen_sirviendo_para_entrar()
+    {
+        Assert.True(IsValid(new LoginViewModel { Email = "a@b.co", Password = "corta1" }));
+        Assert.True(IsValid(new ChangePasswordViewModel { NewPassword = "secreta1", ReNewPassword = "secreta1", Password = "corta1" }));
     }
 
     [Theory]
@@ -128,7 +135,7 @@ public class ViewModelValidationTests
 
         var messages = results.Select(r => r.ErrorMessage).ToList();
         Assert.Contains("Ingresa un correo electrónico válido", messages);
-        Assert.Contains("Debe tener entre 6 y 50 caracteres", messages);
+        Assert.Contains("Debe tener entre 8 y 50 caracteres", messages);
         Assert.Contains("Las contraseñas no coinciden", messages);
     }
 }

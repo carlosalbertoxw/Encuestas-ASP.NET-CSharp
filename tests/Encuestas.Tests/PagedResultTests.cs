@@ -42,4 +42,31 @@ public class PagedResultTests
         Assert.False(result.HasPrevious);
         Assert.False(result.HasNext);
     }
+
+    [Theory]
+    [InlineData(-5, 1)]
+    [InlineData(2, 2)]
+    [InlineData(4, 3)]
+    [InlineData(int.MaxValue, 3)]
+    public void Normalize_lleva_la_pagina_al_rango_existente(int page, int expected)
+    {
+        Assert.Equal((expected, 10), Paging.Normalize(page, pageSize: 10, totalCount: 21));
+    }
+
+    [Fact]
+    public void Normalize_sin_resultados_devuelve_la_primera_pagina()
+    {
+        Assert.Equal((1, Paging.DefaultPageSize), Paging.Normalize(page: 7, pageSize: 0, totalCount: 0));
+    }
+
+    [Fact]
+    public void El_resumen_calcula_el_total_y_la_media()
+    {
+        var summary = new AnswerSummary(new Dictionary<int, long> { [5] = 2, [2] = 1 });
+
+        Assert.Equal(3, summary.TotalCount);
+        Assert.Equal(4, summary.Average);
+        Assert.Equal(0, summary.CountFor(3));
+        Assert.Equal(0, new AnswerSummary(new Dictionary<int, long>()).Average);
+    }
 }

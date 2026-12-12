@@ -78,6 +78,15 @@ public static class ServiceRegistration
                 // Rechaza la cookie si su sello de seguridad no coincide con el de la BD
                 // (p. ej. tras un cambio de contraseña en otra sesión). El sello se cachea.
                 options.Events.OnValidatePrincipal = SecurityStampValidator.ValidateAsync;
+                // Tras entrar se vuelve a la página pedida (ReturnUrl), salvo que fuera el envío de
+                // un formulario: esa dirección no se puede abrir con un enlace.
+                options.Events.OnRedirectToLogin = context =>
+                {
+                    context.Response.Redirect(HttpMethods.IsGet(context.Request.Method)
+                        ? context.RedirectUri
+                        : context.Options.LoginPath);
+                    return Task.CompletedTask;
+                };
             });
         // Sesiones guardadas en MySQL: el logout las invalida en el servidor.
         services.AddMySqlTicketStore();

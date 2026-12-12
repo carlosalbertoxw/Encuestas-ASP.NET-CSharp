@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Encuestas.Web.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Encuestas.Tests;
@@ -110,6 +111,106 @@ public partial class AccountFlowTests(WebAppFactory factory)
         Assert.Contains("Texto que no debe perderse", await ReadAsync(response), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Login_con_un_correo_muy_largo_se_rechaza_y_tambien_se_bloquea()
+    {
+        // 190 caracteres: válido (el máximo son 254), pero más largo que la clave del contador.
+        var email = $"{new string('a', 64)}@{new string('b', 60)}.{new string('c', 60)}.com";
+        var client = CreateClient();
+
+        for (var i = 0; i < AccountLockout.MaxAttempts; i++)
+        {
+            var rejected = await LoginAsync(client, email, "incorrecta");
+            Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
+            Assert.Contains("Correo o contraseña incorrectos", await ReadAsync(rejected), StringComparison.Ordinal);
+        }
+
+        Assert.Contains("Demasiados intentos fallidos", await ReadAsync(await LoginAsync(client, email, "incorrecta")), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("999")]
+    [InlineData("300000000")] // (página - 1) × 10 no cabe en un entero de 32 bits.
+    public async Task Una_pagina_fuera_de_rango_muestra_la_ultima(string page)
+    {
+        var client = CreateClient();
+        AssertRedirectsTo(await LoginAsync(client, "demo@encuestas.dev", "demo1234"), "/Poll");
+
+        var response = await client.GetAsync($"/Poll/Index?page={page}", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("¿Qué te parece la aplicación?", await ReadAsync(response), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task El_perfil_publico_se_ve_sin_iniciar_sesion()
+    {
+        var html = await ReadAsync(await CreateClient().GetAsync("/User/Index?profile=demo", Ct));
+
+        Assert.Contains("Usuario Demo (demo)", html, StringComparison.Ordinal);
+        Assert.Contains("¿Qué te parece la aplicación?", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("demo@encuestas.dev", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Responder_sin_sesion_pide_acceso_y_vuelve_a_la_encuesta()
+    {
+        var client = CreateClient();
+        var pollUrl = AnswerLinkPattern().Match(await client.GetStringAsync("/User/Index?profile=demo", Ct)).Groups[1].Value;
+
+        var challenge = await client.GetAsync(pollUrl, Ct);
+        Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+        var loginPage = new Uri(challenge.Headers.Location!.OriginalString, UriKind.RelativeOrAbsolute);
+        var loginHtml = WebUtility.HtmlDecode(await client.GetStringAsync(loginPage, Ct));
+        Assert.Contains($"value=\"{pollUrl}\"", loginHtml, StringComparison.Ordinal);
+
+        AssertRedirectsTo(await LoginAsync(client, "ana@encuestas.dev", "ana12345", returnUrl: pollUrl), pollUrl);
+    }
+
+    [Theory]
+    [InlineData("https://malicioso.example/")]
+    [InlineData("//malicioso.example/")]
+    [InlineData("/\\malicioso.example/")]
+    public async Task El_acceso_no_redirige_fuera_del_sitio(string returnUrl)
+    {
+        AssertRedirectsTo(await LoginAsync(CreateClient(), "ana@encuestas.dev", "ana12345", returnUrl), "/Poll");
+    }
+
+    [Fact]
+    public async Task Una_respuesta_invalida_conserva_el_comentario()
+    {
+        var client = CreateClient();
+        AssertRedirectsTo(await LoginAsync(client, "ana@encuestas.dev", "ana12345"), "/Poll");
+        var pollUrl = AnswerLinkPattern().Match(await client.GetStringAsync("/User/Index?profile=demo", Ct)).Groups[1].Value;
+
+        var response = await PostAsync(client, pollUrl, await GetTokenAsync(client, pollUrl), new()
+        {
+            ["Stars"] = "9",
+            ["Comment"] = "Comentario que no debe perderse"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Comentario que no debe perderse", await ReadAsync(response), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task La_contraseña_actual_tambien_tiene_limite_de_intentos()
+    {
+        var email = await CreateConfirmedAccountAsync();
+        var client = CreateClient();
+        AssertRedirectsTo(await LoginAsync(client, email, Password), "/Poll");
+
+        async Task<string> DeleteAsync(string password) => await ReadAsync(await PostAsync(
+            client, "/Account/DeleteAccount", await GetTokenAsync(client, "/Account/DeleteAccount"), new() { ["Password"] = password }));
+
+        for (var i = 0; i < AccountLockout.MaxAttempts; i++)
+        {
+            Assert.Contains("La contraseña es incorrecta", await DeleteAsync("incorrecta"), StringComparison.Ordinal);
+        }
+        // Ni siquiera la contraseña correcta sirve mientras dura el bloqueo.
+        Assert.Contains("Demasiados intentos fallidos", await DeleteAsync(Password), StringComparison.Ordinal);
+    }
+
     // --- Utilidades ---
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -144,13 +245,15 @@ public partial class AccountFlowTests(WebAppFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static async Task<HttpResponseMessage> LoginAsync(HttpClient client, string email, string password)
+    private static async Task<HttpResponseMessage> LoginAsync(
+        HttpClient client, string email, string password, string? returnUrl = null)
     {
         var token = await GetTokenAsync(client, "/");
         return await PostAsync(client, "/User/Login", token, new()
         {
             ["Login.Email"] = email,
-            ["Login.Password"] = password
+            ["Login.Password"] = password,
+            ["ReturnUrl"] = returnUrl ?? string.Empty
         });
     }
 
@@ -180,6 +283,9 @@ public partial class AccountFlowTests(WebAppFactory factory)
 
     [GeneratedRegex("name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"")]
     private static partial Regex TokenPattern();
+
+    [GeneratedRegex("href=\"(/Answer/Add/[0-9]+)\"")]
+    private static partial Regex AnswerLinkPattern();
 
     [GeneratedRegex("href=\"([^\"]+)\"")]
     private static partial Regex LinkPattern();

@@ -4,6 +4,11 @@ on:
   push:
     branches: [master]
   pull_request:
+  # Los merges automáticos de Dependabot no disparan el evento push: la ejecución semanal
+  # comprueba master con todos ellos juntos y detecta vulnerabilidades nuevas en la imagen.
+  schedule:
+    - cron: '0 12 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read

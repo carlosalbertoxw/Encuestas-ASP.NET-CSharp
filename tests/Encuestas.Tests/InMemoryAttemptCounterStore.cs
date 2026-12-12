@@ -10,15 +10,14 @@ public sealed class InMemoryAttemptCounterStore : IAttemptCounterStore
     /// <summary>Instante actual; las pruebas lo adelantan para simular que la ventana caduca.</summary>
     public DateTime Now { get; set; } = DateTime.UtcNow;
 
-    public Task<int> CountAsync(string key, TimeSpan window) =>
-        Task.FromResult(_counters.TryGetValue(key, out var entry) && entry.WindowStart > Now - window ? entry.Count : 0);
+    public IReadOnlyCollection<string> Keys => _counters.Keys;
 
-    public Task IncrementAsync(string key, TimeSpan window)
+    public Task<int> IncrementAsync(string key, TimeSpan window)
     {
         _counters[key] = _counters.TryGetValue(key, out var entry) && entry.WindowStart > Now - window
             ? (entry.Count + 1, entry.WindowStart)
             : (1, Now);
-        return Task.CompletedTask;
+        return Task.FromResult(_counters[key].Count);
     }
 
     public Task ResetAsync(string key)

@@ -5,12 +5,31 @@
 }
 <div class="mt-3">
     <partial name="_Message" />
-    <h4 class="text-center mb-1">@ViewData["Title"]</h4>
+    <h1 class="h4 text-center mb-1">@ViewData["Title"]</h1>
     <p class="text-center text-secondary">@Model.Answers.TotalCount respuesta(s)</p>
 
     @if (Model.Answers.TotalCount == 0)
     {
         <p class="text-center text-secondary">Esta encuesta aún no tiene respuestas.</p>
+    }
+    else
+    {
+        <div class="card mb-4">
+            <div class="card-body">
+                <h2 class="card-title h5 text-center">
+                    Media: @Model.Summary.Average.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) de 5
+                </h2>
+                @for (var stars = 5; stars >= 1; stars--)
+                {
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="text-nowrap">@stars <span class="stars" aria-hidden="true">★</span></span>
+                        <progress class="flex-grow-1" max="@Model.Summary.TotalCount" value="@Model.Summary.CountFor(stars)"
+                                  aria-label="Respuestas con @stars estrellas"></progress>
+                        <span>@Model.Summary.CountFor(stars)</span>
+                    </div>
+                }
+            </div>
+        </div>
     }
     @foreach (var item in Model.Answers.Items)
     {

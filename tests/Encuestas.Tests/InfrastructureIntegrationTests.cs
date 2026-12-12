@@ -22,12 +22,24 @@ public sealed class InfrastructureIntegrationTests(MySqlContainerFixture fixture
         var store = new MySqlAttemptCounterStore(_dataSource);
         var window = TimeSpan.FromMinutes(1);
 
-        await store.IncrementAsync("prueba:contador", window);
-        await store.IncrementAsync("prueba:contador", window);
-        Assert.Equal(2, await store.CountAsync("prueba:contador", window));
+        Assert.Equal(1, await store.IncrementAsync("prueba:contador", window));
+        Assert.Equal(2, await store.IncrementAsync("prueba:contador", window));
 
         await store.ResetAsync("prueba:contador");
-        Assert.Equal(0, await store.CountAsync("prueba:contador", window));
+        Assert.Equal(1, await store.IncrementAsync("prueba:contador", window));
+    }
+
+    [Fact]
+    public async Task Intentos_simultaneos_no_superan_juntos_el_limite()
+    {
+        const int limit = 5;
+        var store = new MySqlAttemptCounterStore(_dataSource);
+
+        var counts = await Task.WhenAll(Enumerable.Range(0, 20)
+            .Select(_ => store.IncrementAsync("prueba:simultaneos", TimeSpan.FromMinutes(1))));
+
+        Assert.True(counts.Count(count => count <= limit) <= limit);
+        Assert.Equal(20, counts.Max());
     }
 
     [Fact]
@@ -41,9 +53,7 @@ public sealed class InfrastructureIntegrationTests(MySqlContainerFixture fixture
                 "UPDATE a_attempt_counters SET ac_window_start = UTC_TIMESTAMP() - INTERVAL 2 MINUTE WHERE ac_key='prueba:ventana'");
         }
 
-        Assert.Equal(0, await store.CountAsync("prueba:ventana", TimeSpan.FromMinutes(1)));
-        await store.IncrementAsync("prueba:ventana", TimeSpan.FromMinutes(1));
-        Assert.Equal(1, await store.CountAsync("prueba:ventana", TimeSpan.FromMinutes(1)));
+        Assert.Equal(1, await store.IncrementAsync("prueba:ventana", TimeSpan.FromMinutes(1)));
     }
 
     [Fact]
@@ -72,6 +82,24 @@ public sealed class InfrastructureIntegrationTests(MySqlContainerFixture fixture
         Assert.True(row.Scheduled);
     }
 
+    [Fact]
+    public async Task Outbox_no_repite_un_correo_enviado_mientras_la_aplicacion_se_detiene()
+    {
+        await _outbox.EnqueueAsync("outbox-apagado@test.com", "Asunto", "<p>Hola</p>");
+        using var stopping = new CancellationTokenSource();
+        var sender = new StoppingEmailSender(stopping);
+
+        bool dispatched;
+        do
+        {
+            dispatched = await _outbox.DispatchNextAsync(sender, NullLogger.Instance, stopping.Token);
+        }
+        while (dispatched && !stopping.IsCancellationRequested);
+
+        Assert.True(stopping.IsCancellationRequested);
+        Assert.Equal(0, await CountRowsAsync("outbox-apagado@test.com"));
+    }
+
     [Theory]
     [InlineData(1, 30)]
     [InlineData(2, 60)]
@@ -84,12 +112,12 @@ public sealed class InfrastructureIntegrationTests(MySqlContainerFixture fixture
 
     private async Task DispatchAllAsync(IEmailSender sender)
     {
-        int sent;
+        bool dispatched;
         do
         {
-            sent = await _outbox.DispatchBatchAsync(sender, NullLogger.Instance, TestContext.Current.CancellationToken);
+            dispatched = await _outbox.DispatchNextAsync(sender, NullLogger.Instance, TestContext.Current.CancellationToken);
         }
-        while (sent > 0);
+        while (dispatched);
     }
 
     private async Task<int> CountRowsAsync(string recipient)
@@ -97,6 +125,13 @@ public sealed class InfrastructureIntegrationTests(MySqlContainerFixture fixture
         await using var connection = await _dataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
         return await connection.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM a_outbox WHERE o_recipient=@recipient", new { recipient });
+    }
+
+    /// <summary>Simula que la aplicación recibe la orden de detenerse justo mientras sale el correo.</summary>
+    private sealed class StoppingEmailSender(CancellationTokenSource stopping) : IEmailSender
+    {
+        public Task SendAsync(string recipient, string subject, string htmlBody) =>
+            recipient == "outbox-apagado@test.com" ? stopping.CancelAsync() : Task.CompletedTask;
     }
 
     private sealed class FailingEmailSender : IEmailSender

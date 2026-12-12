@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Encuestas.Web.Models;
 
-// La política de contraseñas (mínimo 6, máximo 50) se aplica aquí, en el servidor;
+// La política de contraseñas (mínimo 8, máximo 50) se aplica aquí, en el servidor;
 // las validaciones de wwwroot/js son solo una mejora de experiencia de usuario.
 
 /// <summary>Modelo de la página de inicio: agrupa acceso y registro con prefijos distintos
@@ -11,6 +11,9 @@ public class HomeViewModel
 {
     public LoginViewModel Login { get; set; } = new();
     public RegisterViewModel Register { get; set; } = new();
+
+    /// <summary>Página que se pidió sin sesión; se vuelve a ella después de entrar.</summary>
+    public string? ReturnUrl { get; set; }
 }
 
 public class LoginViewModel
@@ -34,7 +37,7 @@ public class RegisterViewModel
     public string Email { get; set; } = string.Empty;
 
     [Required(ErrorMessage = ValidationMessages.Required)]
-    [StringLength(50, MinimumLength = 6, ErrorMessage = ValidationMessages.LengthRange)]
+    [StringLength(50, MinimumLength = 8, ErrorMessage = ValidationMessages.LengthRange)]
     public string Password { get; set; } = string.Empty;
 
     [Required(ErrorMessage = ValidationMessages.Required)]
@@ -76,7 +79,7 @@ public class ChangeEmailViewModel
 public class ChangePasswordViewModel
 {
     [Required(ErrorMessage = ValidationMessages.Required)]
-    [StringLength(50, MinimumLength = 6, ErrorMessage = ValidationMessages.LengthRange)]
+    [StringLength(50, MinimumLength = 8, ErrorMessage = ValidationMessages.LengthRange)]
     public string NewPassword { get; set; } = string.Empty;
 
     [Required(ErrorMessage = ValidationMessages.Required)]
@@ -117,7 +120,7 @@ public class ResetPasswordViewModel
     public string Token { get; set; } = string.Empty;
 
     [Required(ErrorMessage = ValidationMessages.Required)]
-    [StringLength(50, MinimumLength = 6, ErrorMessage = ValidationMessages.LengthRange)]
+    [StringLength(50, MinimumLength = 8, ErrorMessage = ValidationMessages.LengthRange)]
     public string NewPassword { get; set; } = string.Empty;
 
     [Required(ErrorMessage = ValidationMessages.Required)]

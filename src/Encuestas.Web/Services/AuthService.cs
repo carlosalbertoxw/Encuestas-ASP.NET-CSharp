@@ -26,7 +26,7 @@ public class AuthService(IUserRepository users, PasswordService passwords, Accou
 
     public async Task<LoginResult> LoginAsync(HttpContext http, string email, string password)
     {
-        if (await lockout.IsLockedAsync(email))
+        if (!await lockout.TryRegisterAttemptAsync(email))
         {
             logger.LogWarning("Inicio de sesión bloqueado por exceso de intentos desde {RemoteIp}", http.Connection.RemoteIpAddress);
             return LoginResult.LockedOut;
@@ -46,7 +46,6 @@ public class AuthService(IUserRepository users, PasswordService passwords, Accou
 
         if (outcome == PasswordVerificationOutcome.Failed)
         {
-            await lockout.RecordFailureAsync(email);
             // El correo no se registra: es un dato personal y lo escribe quien intenta entrar.
             logger.LogWarning("Intento de inicio de sesión fallido (usuario {UserId}) desde {RemoteIp}",
                 profile?.User.Id, http.Connection.RemoteIpAddress);

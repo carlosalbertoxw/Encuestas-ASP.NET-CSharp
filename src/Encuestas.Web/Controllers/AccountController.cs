@@ -43,9 +43,9 @@ public class AccountController(IUserRepository users, AuthService auth, AccountS
             return View(model);
         }
 
-        if (!await accounts.VerifyPasswordAsync(User.GetUserId(), model.Password))
+        if (await CheckPasswordAsync(model.Password) is { } passwordError)
         {
-            ViewBag.Message = Messages.WrongPassword;
+            ViewBag.Message = passwordError;
             return View(model);
         }
 
@@ -76,9 +76,9 @@ public class AccountController(IUserRepository users, AuthService auth, AccountS
             return View(model);
         }
 
-        if (!await accounts.VerifyPasswordAsync(User.GetUserId(), model.Password))
+        if (await CheckPasswordAsync(model.Password) is { } passwordError)
         {
-            ViewBag.Message = Messages.WrongPassword;
+            ViewBag.Message = passwordError;
             return View(model);
         }
 
@@ -131,9 +131,9 @@ public class AccountController(IUserRepository users, AuthService auth, AccountS
         }
 
         var userId = User.GetUserId();
-        if (!await accounts.VerifyPasswordAsync(userId, model.Password))
+        if (await CheckPasswordAsync(model.Password) is { } passwordError)
         {
-            ViewBag.Message = Messages.WrongPassword;
+            ViewBag.Message = passwordError;
             return View(model);
         }
 
@@ -157,9 +157,9 @@ public class AccountController(IUserRepository users, AuthService auth, AccountS
         }
 
         var userId = User.GetUserId();
-        if (!await accounts.VerifyPasswordAsync(userId, model.Password))
+        if (await CheckPasswordAsync(model.Password) is { } passwordError)
         {
-            ViewBag.Message = Messages.WrongPassword;
+            ViewBag.Message = passwordError;
             return View(model);
         }
 
@@ -173,6 +173,15 @@ public class AccountController(IUserRepository users, AuthService auth, AccountS
         ViewBag.Message = Messages.AccountDeleteError;
         return View(model);
     }
+
+    /// <summary>Mensaje de error si la contraseña actual no es válida, o <c>null</c> si es correcta.</summary>
+    private async Task<string?> CheckPasswordAsync(string password) =>
+        await accounts.VerifyPasswordAsync(User.GetUserId(), password) switch
+        {
+            PasswordCheck.Correct => null,
+            PasswordCheck.LockedOut => Messages.AccountLocked,
+            _ => Messages.WrongPassword
+        };
 
     private async Task<string> RefreshClaimsAsync()
     {

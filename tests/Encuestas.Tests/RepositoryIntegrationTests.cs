@@ -133,6 +133,12 @@ public class RepositoryIntegrationTests
         Assert.Equal(2, secondPage.Items.Count);
         Assert.True(secondPage.HasPrevious);
         Assert.False(secondPage.HasNext);
+
+        // Una página posterior a la última devuelve la última; el resumen cuenta todas las respuestas.
+        Assert.Equal(2, (await _answers.GetAnswersForPollAsync(poll.Id, page: int.MaxValue, pageSize: 10)).Page);
+        var summary = await _answers.GetSummaryForPollAsync(poll.Id);
+        Assert.Equal(12, summary.CountFor(3));
+        Assert.Equal(3, summary.Average);
     }
 
     [Fact]
