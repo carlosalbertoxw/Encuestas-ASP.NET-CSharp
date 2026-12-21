@@ -7,6 +7,8 @@ on:
   pull_request:
   schedule:
     - cron: '0 6 * * 1'
+  # CI lo lanza a mano cuando sube los lockfiles regenerados a un PR de Dependabot.
+  workflow_dispatch:
 
 permissions:
   contents: read

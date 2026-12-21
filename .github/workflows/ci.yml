@@ -14,10 +14,71 @@ permissions:
   contents: read
 
 jobs:
+  # Dependabot actualiza el lockfile del proyecto que declara el paquete, pero no el de los
+  # que lo reciben por una ProjectReference (Web desde Data, Tests desde Web), y el restore
+  # con --locked-mode falla con NU1004. En sus PR de NuGet este job regenera todos los
+  # lockfiles y, si cambian, los sube a la rama y relanza CI y CodeQL sobre ese commit: un
+  # push hecho con GITHUB_TOKEN no dispara pull_request. Los demás jobs de esta ejecución se
+  # saltan entonces, porque el commit que evalúan ya no es la cabeza del PR.
+  lockfiles:
+    name: Lockfiles de Dependabot
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      startsWith(github.head_ref, 'dependabot/nuget/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      actualizados: ${{ steps.subir.outputs.actualizados }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          # El restore corre sin el token en .git/config; solo el push lo usa.
+          persist-credentials: false
+
+      - name: Configurar .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Regenerar los lockfiles
+        run: dotnet restore Encuestas.slnx --force-evaluate
+
+      - name: Subir los lockfiles y relanzar los checks
+        id: subir
+        run: |
+          if git diff --quiet -- '*packages.lock.json'; then
+            echo "Los lockfiles ya están al día."
+            exit 0
+          fi
+          git diff --stat -- '*packages.lock.json'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- '*packages.lock.json'
+          git commit --quiet -m 'Regenerar los lockfiles de los proyectos que dependen del paquete'
+          # Si Dependabot movió la rama mientras tanto, el push se rechaza y su commit nuevo
+          # trae su propia ejecución.
+          git -c core.hooksPath=/dev/null push \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${RAMA}"
+          echo "actualizados=true" >> "$GITHUB_OUTPUT"
+          gh workflow run ci.yml --ref "$RAMA"
+          gh workflow run codeql.yml --ref "$RAMA"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RAMA: ${{ github.head_ref }}
+
   # Rápido y sin Docker: solo las pruebas marcadas como unitarias (sin el trait Integration).
   # El restore audita las dependencias (NuGetAudit en Directory.Build.props) y falla si
   # alguna, directa o transitiva, tiene una vulnerabilidad conocida.
   pruebas-unitarias:
+    needs: lockfiles
+    # Un job saltado cuenta como aprobado en los checks requeridos: solo se salta si
+    # lockfiles subió un commit nuevo. Si lockfiles falla, las pruebas corren y fallan.
+    if: ${{ !cancelled() && needs.lockfiles.outputs.actualizados != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +101,8 @@ jobs:
 
   # Las pruebas de integración usan Testcontainers; el runner de GitHub ya trae Docker.
   pruebas-integracion:
+    needs: lockfiles
+    if: ${{ !cancelled() && needs.lockfiles.outputs.actualizados != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +126,8 @@ jobs:
   # Construye la imagen de producción y la escanea en busca de vulnerabilidades del sistema
   # base y de las dependencias publicadas.
   imagen:
+    needs: lockfiles
+    if: ${{ !cancelled() && needs.lockfiles.outputs.actualizados != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
